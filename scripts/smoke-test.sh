@@ -114,6 +114,28 @@ for login_shell in sh bash; do
         done
     '
 done
+docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
+    -e ORCA_EXTRA_PATHS=/opt/extra-a/bin:/opt/extra-b/bin \
+    "${IMAGE}" sh -c '
+    for expected in /home/orca/.local/bin /home/orca/.npm-global/bin /opt/orca-server/bin /opt/extra-a/bin /opt/extra-b/bin; do
+        case ":${PATH}:" in
+            *":${expected}:"*) ;;
+            *) echo "FAIL: ORCA_EXTRA_PATHS missing ${expected}: ${PATH}" >&2; exit 1 ;;
+        esac
+    done
+'
+for login_shell in sh bash; do
+    docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
+        -e ORCA_EXTRA_PATHS=/opt/extra-a/bin:/opt/extra-b/bin \
+        "${IMAGE}" "${login_shell}" -lc '
+        for expected in /home/orca/.local/bin /home/orca/.npm-global/bin /opt/orca-server/bin /opt/extra-a/bin /opt/extra-b/bin; do
+            case ":${PATH}:" in
+                *":${expected}:"*) ;;
+                *) echo "FAIL: login shell ORCA_EXTRA_PATHS missing ${expected}: ${PATH}" >&2; exit 1 ;;
+            esac
+        done
+    '
+done
 
 echo "[4/10] Checking INSTALL_AGENTS failure reporting and idempotency..."
 docker volume create "${FAIL_VOLUME_NAME}" >/dev/null

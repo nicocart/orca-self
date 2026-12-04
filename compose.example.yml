@@ -29,8 +29,9 @@ services:
       ORCA_ALLOW_PUBLIC: ${ORCA_ALLOW_PUBLIC:-false}
       INSTALL_AGENTS: ${INSTALL_AGENTS:-}
       INSTALL_AGENTS_STRICT: ${INSTALL_AGENTS_STRICT:-false}
+      ORCA_EXTRA_PATHS: ${ORCA_EXTRA_PATHS:-}
       # If you override PATH here to add custom tool directories, include /home/orca/.local/bin,
-      # /home/orca/.npm-global/bin, and /opt/orca-server/bin so orca-ide serve and `docker exec` shells find them:
+      # /home/orca/.npm-global/bin, and /opt/orca-server/bin (or set ORCA_EXTRA_PATHS instead):
       # PATH: /home/orca/.local/bin:/home/orca/.npm-global/bin:/opt/orca-server/bin:/opt/custom/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     # Optional: load sensitive API keys/tokens from a host-local file (never bake secrets into the image)

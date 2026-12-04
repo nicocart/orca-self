@@ -71,11 +71,12 @@ docker compose logs -f orca
 | `ORCA_ALLOW_PUBLIC` | `false` | 设为 `true` 时启动附加 `--allow-public` |
 | `ORCA_REFUSE_PUBLIC` | `false` | 设为 `true` 时启动附加 `--refuse-public`（强制拒绝公网直连） |
 | `ORCA_EXTRA_ARGS` | *(空)* | 额外传递给 `orca-ide serve` 的 CLI 参数 |
+| `ORCA_EXTRA_PATHS` | *(空)* | 额外注入到 `PATH` 的自定义工具目录（冒号或空格分隔）；在 `orca-ide serve`、子终端与登录 shell（`sh -lc` / `bash -lc`）中自动生效，无需手写覆盖整条 `PATH` |
 | `ORCA_USER_DATA_PATH` | `/home/orca/.config/orca` | Orca 持久化状态目录（密钥、配对设备、Bots 等） |
 | `ORCA_INSTANCE_ID` | *(空)* | 可选实例 ID；**切勿每次重启随机变更**，否则会重置身份并使已配对设备失效 |
 
 > [!IMPORTANT]
-> 如果你在服务器 `compose.yml` 的 `environment` 中显式覆写了 `PATH`（例如追加自定义工具路径），请务必把 `/home/orca/.local/bin`、`/home/orca/.npm-global/bin` 和 `/opt/orca-server/bin` 一并保留在 `PATH` 中；否则虽然容器启动入口 `entrypoint.sh` 会自动补全，但之后通过 `docker exec` 进入的交互终端或子命令可能读不到这些目录。
+> 如需追加宿主机额外挂载的工具目录，优先使用 `ORCA_EXTRA_PATHS`（例如 `/opt/custom/bin`），容器会在启动入口与登录 shell 中自动合并到 `PATH`。如果仍选择直接覆写 `PATH`，请务必保留 `/home/orca/.local/bin`、`/home/orca/.npm-global/bin` 和 `/opt/orca-server/bin`。
 
 ---
 

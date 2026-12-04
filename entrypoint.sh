@@ -8,13 +8,21 @@ export NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-${HOME}/.cache/npm}"
 
 ensure_path() {
     local dir="$1"
+    [ -n "${dir}" ] || return 0
     case ":${PATH:-}:" in
         *":${dir}:"*) ;;
         *) export PATH="${dir}${PATH:+:${PATH}}" ;;
     esac
 }
 
-# Preserve external PATH entries while ensuring Orca, npm-global, and user-local CLIs are reachable
+# Preserve external PATH entries while ensuring extra, Orca, npm-global, and user-local CLIs are reachable
+if [ -n "${ORCA_EXTRA_PATHS:-}" ]; then
+    IFS=': ' read -r -a _orca_extra_arr <<< "${ORCA_EXTRA_PATHS}"
+    for (( idx=${#_orca_extra_arr[@]}-1; idx>=0; idx-- )); do
+        ensure_path "${_orca_extra_arr[idx]}"
+    done
+    unset _orca_extra_arr idx
+fi
 ensure_path "/opt/orca-server/bin"
 ensure_path "${NPM_CONFIG_PREFIX}/bin"
 ensure_path "${HOME}/.local/bin"
