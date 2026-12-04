@@ -3,6 +3,8 @@ set -euo pipefail
 
 export HOME="${HOME:-/home/orca}"
 export ORCA_USER_DATA_PATH="${ORCA_USER_DATA_PATH:-${HOME}/.config/orca}"
+export NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.npm-global}"
+export NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-${HOME}/.cache/npm}"
 
 ensure_path() {
     local dir="$1"
@@ -12,8 +14,9 @@ ensure_path() {
     esac
 }
 
-# Preserve external PATH entries while ensuring Orca and user-local CLIs are always reachable
+# Preserve external PATH entries while ensuring Orca, npm-global, and user-local CLIs are reachable
 ensure_path "/opt/orca-server/bin"
+ensure_path "${NPM_CONFIG_PREFIX}/bin"
 ensure_path "${HOME}/.local/bin"
 
 # Allow running diagnostic or helper commands directly (e.g. `orca-ide --version`, `bash`)
@@ -25,13 +28,15 @@ if [ "${1:-}" = "serve" ]; then
     shift
 fi
 
-if ! mkdir -p "${HOME}" "${HOME}/.local/bin" "${ORCA_USER_DATA_PATH}" 2>/dev/null \
+if ! mkdir -p "${HOME}" "${HOME}/.local/bin" "${NPM_CONFIG_PREFIX}/bin" "${NPM_CONFIG_CACHE}" "${ORCA_USER_DATA_PATH}" 2>/dev/null \
     || [ ! -w "${HOME}" ] \
     || [ ! -w "${HOME}/.local/bin" ] \
+    || [ ! -w "${NPM_CONFIG_PREFIX}/bin" ] \
+    || [ ! -w "${NPM_CONFIG_CACHE}" ] \
     || [ ! -w "${ORCA_USER_DATA_PATH}" ]; then
     uid="$(id -u)"
     gid="$(id -g)"
-    echo "FATAL: ${HOME}, ${HOME}/.local/bin, or ${ORCA_USER_DATA_PATH} is not writable by uid=${uid} gid=${gid}." >&2
+    echo "FATAL: ${HOME}, ${HOME}/.local/bin, ${NPM_CONFIG_PREFIX}/bin, ${NPM_CONFIG_CACHE}, or ${ORCA_USER_DATA_PATH} is not writable by uid=${uid} gid=${gid}." >&2
     echo "Fix ownership on the host mount directory before starting the container:" >&2
     echo "  chown -R ${uid}:${gid} <host-home-dir>" >&2
     exit 1
@@ -41,6 +46,8 @@ fi
 if [ ! -e "${HOME}/.bashrc" ] && [ -d /etc/skel ]; then
     cp -an /etc/skel/. "${HOME}/" 2>/dev/null || true
 fi
+
+/usr/local/bin/install-agents.sh
 
 is_true() {
     case "${1,,}" in

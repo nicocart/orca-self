@@ -22,6 +22,7 @@ RUN set -eux; \
         curl \
         git \
         jq \
+        libatomic1 \
         openssh-client \
         procps \
         python3 \
@@ -58,26 +59,36 @@ RUN set -eux; \
     /opt/orca-server/bin/orca-ide --version
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 
-RUN gh --version \
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version \
+    && npm --version \
+    && npx --version \
+    && gh --version \
     && python3 --version \
     && uv --version \
     && uvx --version \
-    && ! command -v node \
-    && ! command -v npm \
+    && ! command -v codex \
+    && ! command -v agy \
     && groupadd --gid 1000 orca \
     && useradd --uid 1000 --gid 1000 --home-dir /home/orca --create-home --shell /bin/bash orca \
-    && mkdir -p /home/orca/.config/orca /home/orca/.local/bin /workspaces \
+    && mkdir -p /home/orca/.config/orca /home/orca/.local/bin /home/orca/.npm-global/bin /home/orca/.cache/npm /workspaces \
     && chown -R 1000:1000 /home/orca /workspaces
 
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck.sh
+COPY --chmod=755 install-agents.sh /usr/local/bin/install-agents.sh
 
 ENV HOME=/home/orca \
     ORCA_USER_DATA_PATH=/home/orca/.config/orca \
+    NPM_CONFIG_PREFIX=/home/orca/.npm-global \
+    NPM_CONFIG_CACHE=/home/orca/.cache/npm \
     ORCA_BIND=0.0.0.0 \
     ORCA_PORT=6768 \
-    PATH=/home/orca/.local/bin:/opt/orca-server/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/home/orca/.local/bin:/home/orca/.npm-global/bin:/opt/orca-server/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 USER 1000:1000
 WORKDIR /home/orca

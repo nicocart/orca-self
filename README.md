@@ -5,8 +5,8 @@
 ## 设计原则
 
 - **纯官方服务端包**：基于 `stablyai/orca` 官方 Release 发布的 `orca-server-linux-{x64,arm64}.tar.gz`（内置 `orcad` 运行时与 `orca-ide` CLI）构建并做 SHA256 校验，不包含 Electron、GTK、X11、Xvfb 或平台专属模板脚本，也不修改 Orca 源码。
-- **通用运行依赖与最小化镜像**：基于 `debian:12-slim`，预装 `git`、`gh`（GitHub CLI）、`python3`、`uv`/`uvx`、`curl`、`jq`、`openssh-client`、`tini`、`tzdata` 作为 Agent 通用基础依赖；**不预装** `Node.js`、`npm`、`Codex`、`agy` 或其他特定 Agent CLI。
-- **持久化 Home 管理 Agent CLI**：默认将 `/home/orca/.local/bin` 纳入 `PATH` 并在启动时自动创建，Codex、agy 等官方独立二进制安装到宿主机挂载的持久化 Home，容器重建或更新不丢失。
+- **通用运行依赖与最小化镜像**：基于 `debian:12-slim`，预装 `git`、`gh`（GitHub CLI）、`Node.js 22 LTS`（`node`/`npm`/`npx`）、`python3`、`uv`/`uvx`、`curl`、`jq`、`openssh-client`、`tini`、`tzdata` 作为 Agent 与 MCP 通用基础依赖；**不预装** `Codex`、`agy` 等特定 Agent CLI。
+- **按需自动初始化持久化 Agent CLI**：默认不安装额外 Agent；设置 `INSTALL_AGENTS=codex,agy` 后，容器首次启动会自动通过官方独立安装包将其装入持久化 `/home/orca/.local/bin`（幂等跳过已存在 CLI、默认不自动更新，失败会记录日志并反映到健康检查）。
 - **最小权限与配置解耦**：默认以 `UID 1000 / GID 1000`（`orca`）非 Root 运行，兼容 `cap_drop: [ALL]` 与 `no-new-privileges: true`；镜像内不写入任何个人域名、服务器路径、API Key 或 OAuth 凭证。
 - **平滑迁移**：所有运行时状态、设备配对密钥、工具授权配置与工作区均持久化在宿主机目录，未来官方发布 Docker 镜像时可直接保留数据切换。
 
@@ -54,6 +54,8 @@ docker compose logs -f orca
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `INSTALL_AGENTS` | *(空)* | 首次启动自动安装的独立 Agent CLI 列表（逗号分隔，支持 `codex`、`agy`）；已存在则幂等跳过 |
+| `INSTALL_AGENTS_STRICT` | `false` | 设为 `true` 时若 `INSTALL_AGENTS` 初始化失败则中止容器启动（默认启动 Orca 并将健康检查标为 `unhealthy`） |
 | `ORCA_PAIRING_ADDRESS` | *(空)* | 写入配对链接的客户端连接地址（反代场景填写 `wss://你的域名`） |
 | `ORCA_BIND` | `0.0.0.0` | 容器内 `orca-ide serve` 监听地址 |
 | `ORCA_PORT` | `6768` | 容器内 `orca-ide serve` 监听端口 |
@@ -65,28 +67,27 @@ docker compose logs -f orca
 | `ORCA_INSTANCE_ID` | *(空)* | 可选实例 ID；**切勿每次重启随机变更**，否则会重置身份并使已配对设备失效 |
 
 > [!IMPORTANT]
-> 如果你在服务器 `compose.yml` 的 `environment` 中显式覆写了 `PATH`（例如追加自定义工具路径），请务必把 `/home/orca/.local/bin` 和 `/opt/orca-server/bin` 一并保留在 `PATH` 中；否则虽然容器启动入口 `entrypoint.sh` 会自动补全，但之后通过 `docker exec` 进入的交互终端或子命令可能读不到这两个目录。
+> 如果你在服务器 `compose.yml` 的 `environment` 中显式覆写了 `PATH`（例如追加自定义工具路径），请务必把 `/home/orca/.local/bin`、`/home/orca/.npm-global/bin` 和 `/opt/orca-server/bin` 一并保留在 `PATH` 中；否则虽然容器启动入口 `entrypoint.sh` 会自动补全，但之后通过 `docker exec` 进入的交互终端或子命令可能读不到这些目录。
 
 ---
 
-## 持久化 Home 内安装 Agent CLI（Codex / agy）与认证
+## Agent CLI 自动初始化、授权与持久化
 
-容器启动时会自动确保 `/home/orca/.local/bin` 存在并处于默认 `PATH` 最前方。建议将独立二进制 Agent CLI 安装到宿主机挂载的 `ORCA_HOME_DIR`（即容器内 `~/.local/bin`），并将所有登录凭证持久化在该目录下：
+容器默认将 `/home/orca/.local/bin` 与 `/home/orca/.npm-global/bin` 纳入 `PATH`，并把 `NPM_CONFIG_PREFIX` 设为 `/home/orca/.npm-global`、`NPM_CONFIG_CACHE` 设为 `/home/orca/.cache/npm`。
+
+在 `.env` 中配置 `INSTALL_AGENTS=codex,agy` 后启动容器即可自动完成初始化（无需手动进入容器安装）：
+
+- **官方独立二进制**：`codex` 通过 `https://chatgpt.com/codex/install.sh` 安装，`agy` 通过 `https://antigravity.google/cli/install.sh` 安装，均落在持久化挂载的 `/home/orca/.local/bin`。
+- **幂等且不自动更新**：启动时只要检测到对应命令已存在于 `PATH` 中即跳过下载；后续 CLI 升级与账号授权均在 Orca 内（或通过 `docker exec -it`）按需完成。
+- **失败反馈**：若某个 CLI 安装失败，容器日志会输出明确错误并写入 `${ORCA_USER_DATA_PATH}/.agent-init-status`，`healthcheck.sh` 会将容器标为 `unhealthy`（如需安装失败直接阻止启动，可设置 `INSTALL_AGENTS_STRICT=true`）。
+
+启动完成后按需进行一次交互式登录即可，所有凭证均保存在宿主机挂载的 `ORCA_HOME_DIR` 中（如 `~/.codex`、`~/.gemini`、`~/.config/gh`、`~/.npm-global`、`~/.local/share/uv`）：
 
 ```bash
-# 1. 安装 agy 官方独立 CLI（默认安装到 ~/.local/bin/agy）
-docker exec -it orca bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
-
-# 2. 安装 Codex 官方独立二进制到 ~/.local/bin/codex（不依赖 Node.js/npm）
-# 将官方发布的对应架构 Linux standalone 二进制放入 ~/.local/bin/codex 并 chmod +x
-
-# 3. 认证与授权（均保存在挂载的持久化 Home 下，如 ~/.codex、~/.gemini、~/.config/gh）
 docker exec -it orca gh auth login
-docker exec -it orca agy --version
-docker exec -it orca codex --version
+docker exec -it orca codex login --device-auth
+docker exec -it orca agy
 ```
-
-`uv`/`uvx` 的缓存与工具目录（`~/.cache/uv`、`~/.local/share/uv`、`~/.local/bin`）同样位于持久化 Home 内，容器重建后无需重复配置。
 
 ---
 
@@ -152,7 +153,7 @@ docker exec -it orca orca-ide account list
 
 1. **自动构建**：[`.github/workflows/build.yml`](.github/workflows/build.yml) 定时检查（每 6 小时） `stablyai/orca` 最新 Release，仅当 GHCR 尚无对应版本 Tag 时才触发构建：
    - 拉取官方 `orca-server-sha256sums.txt` 校验 `x64` 与 `arm64` 安装包；
-   - 构建 `linux/amd64` 镜像并执行 `scripts/smoke-test.sh`（版本校验、通用依赖检查、非 Root UID 与 `PATH` 保留检查、`healthcheck`、`~/.local/bin` 持久化 CLI 重建验证、`orca-ide pair` 实测、优雅退出与重启持久化验证）；
+   - 构建 `linux/amd64` 镜像并执行 `scripts/smoke-test.sh`（版本校验、通用依赖检查、非 Root UID 与 `PATH` 保留检查、`INSTALL_AGENTS` 失败反馈与幂等跳过、真实 `codex,agy` 安装及容器重建持久化验证、`orca-ide pair` 实测与优雅退出）；
    - 测试通过后构建并推送多架构镜像（`linux/amd64`, `linux/arm64`）到 `ghcr.io/<owner>/<repo>:<version>` 与 `:latest`。
 2. **私有仓库拉取镜像**：若你的 GitHub 仓库或 GHCR 包设为私有，需先在服务器上执行 `docker login ghcr.io` 并为 WUD 配置对应拉取凭证。
 3. **WUD 更新前建议**：`compose.example.yml` 默认带有 `wud.watch=true` 与 `wud.tag.include=^latest$` 标签。建议在正式重启容器更新前先检查是否存在运行中的 Agent/发送任务，并备份 `ORCA_HOME_DIR`（尤其是 `.config/orca`）。

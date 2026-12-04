@@ -22,6 +22,7 @@ on:
       - 'Dockerfile'
       - 'entrypoint.sh'
       - 'healthcheck.sh'
+      - 'install-agents.sh'
       - 'scripts/smoke-test.sh'
       - '.github/workflows/build.yml'
   pull_request:
@@ -158,6 +159,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Run container smoke tests
+        env:
+          SMOKE_TEST_REAL_AGENTS: 'true'
         run: bash scripts/smoke-test.sh orca-smoke:local "${{ needs.resolve.outputs.version }}"
 
   publish:
