@@ -33,6 +33,11 @@ services:
       # /home/orca/.npm-global/bin, and /opt/orca-server/bin so orca-ide serve and `docker exec` shells find them:
       # PATH: /home/orca/.local/bin:/home/orca/.npm-global/bin:/opt/orca-server/bin:/opt/custom/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+    # Optional: load sensitive API keys/tokens from a host-local file (never bake secrets into the image)
+    # env_file:
+    #   - path: ./secret.env
+    #     required: false
+
     security_opt:
       - no-new-privileges:true
     cap_drop:

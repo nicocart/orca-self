@@ -37,6 +37,14 @@ cp .env.example /path/to/orca/.env
 
 按需编辑 `.env`（将 `ORCA_IMAGE` 改为你的 GHCR 镜像地址，将 `ORCA_PAIRING_ADDRESS` 改为你的实际访问地址，例如 `wss://orca.example.com`）。
 
+如需注入敏感的 API Key 或 Token，请在服务器部署目录单独创建本地 `secret.env`（`chmod 600 secret.env`），并在 `compose.yml` 中通过 `env_file` 挂载，切勿提交到仓库或打进镜像：
+
+```yaml
+env_file:
+  - path: ./secret.env
+    required: false
+```
+
 > [!TIP]
 > 建议将宿主机工作区以**相同绝对路径**挂载进容器（例如在 `compose.yml` 中配置 `/srv/workspaces:/srv/workspaces`），这样宿主机、容器和 Git worktree 中的路径可以保持一致。
 

@@ -1,5 +1,6 @@
 .env
 .env.*
+*.env
 !.env.example
 compose.yml
 docker-compose.yml
