@@ -81,6 +81,7 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck.sh
 COPY --chmod=755 install-agents.sh /usr/local/bin/install-agents.sh
+COPY --chmod=644 orca-path.sh /etc/profile.d/orca-path.sh
 
 ENV HOME=/home/orca \
     ORCA_USER_DATA_PATH=/home/orca/.config/orca \

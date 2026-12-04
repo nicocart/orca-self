@@ -104,6 +104,16 @@ docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
         esac
     done
 '
+for login_shell in sh bash; do
+    docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true "${IMAGE}" "${login_shell}" -lc '
+        for expected in /home/orca/.local/bin /home/orca/.npm-global/bin /opt/orca-server/bin; do
+            case ":${PATH}:" in
+                *":${expected}:"*) ;;
+                *) echo "FAIL: login shell PATH missing ${expected}: ${PATH}" >&2; exit 1 ;;
+            esac
+        done
+    '
+done
 
 echo "[4/10] Checking INSTALL_AGENTS failure reporting and idempotency..."
 docker volume create "${FAIL_VOLUME_NAME}" >/dev/null
