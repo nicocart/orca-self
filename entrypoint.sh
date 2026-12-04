@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Allow running diagnostic or helper commands directly (e.g. `orca-ide --version`, `bash`)
+if [ $# -gt 0 ] && [ "$1" != "serve" ] && [[ "$1" != -* ]]; then
+    exec "$@"
+fi
+
+if [ "${1:-}" = "serve" ]; then
+    shift
+fi
+
+export HOME="${HOME:-/home/orca}"
+export ORCA_USER_DATA_PATH="${ORCA_USER_DATA_PATH:-${HOME}/.config/orca}"
+
+if ! mkdir -p "${HOME}" "${ORCA_USER_DATA_PATH}" 2>/dev/null || [ ! -w "${HOME}" ] || [ ! -w "${ORCA_USER_DATA_PATH}" ]; then
+    uid="$(id -u)"
+    gid="$(id -g)"
+    echo "FATAL: ${HOME} or ${ORCA_USER_DATA_PATH} is not writable by uid=${uid} gid=${gid}." >&2
+    echo "Fix ownership on the host mount directory before starting the container:" >&2
+    echo "  chown -R ${uid}:${gid} <host-home-dir>" >&2
+    exit 1
+fi
+
+# Seed default shell files once on an empty mounted home directory
+if [ ! -e "${HOME}/.bashrc" ] && [ -d /etc/skel ]; then
+    cp -an /etc/skel/. "${HOME}/" 2>/dev/null || true
+fi
+
+is_true() {
+    case "${1,,}" in
+        true|1|yes|on) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+args=(serve)
+
+if [ -n "${ORCA_BIND:-}" ]; then
+    args+=(--bind "${ORCA_BIND}")
+fi
+
+args+=(--port "${ORCA_PORT:-6768}")
+
+if [ -n "${ORCA_PAIRING_ADDRESS:-}" ]; then
+    args+=(--pairing-address "${ORCA_PAIRING_ADDRESS}")
+fi
+
+if [ -n "${ORCA_MOBILE_PAIRING:-}" ] && is_true "${ORCA_MOBILE_PAIRING}"; then
+    args+=(--mobile-pairing)
+fi
+
+if [ -n "${ORCA_ALLOW_PUBLIC:-}" ] && is_true "${ORCA_ALLOW_PUBLIC}"; then
+    args+=(--allow-public)
+fi
+
+if [ -n "${ORCA_REFUSE_PUBLIC:-}" ] && is_true "${ORCA_REFUSE_PUBLIC}"; then
+    args+=(--refuse-public)
+fi
+
+if [ -n "${ORCA_EXTRA_ARGS:-}" ]; then
+    read -r -a extra_args <<< "${ORCA_EXTRA_ARGS}"
+    args+=("${extra_args[@]}")
+fi
+
+if [ $# -gt 0 ]; then
+    args+=("$@")
+fi
+
+echo "orca-docker: starting orca-ide serve (bind=${ORCA_BIND:-default}, port=${ORCA_PORT:-6768}, pairing=${ORCA_PAIRING_ADDRESS:-unset}, data=${ORCA_USER_DATA_PATH})"
+
+# Hold a non-blocking single-owner lock so two containers cannot share one profile concurrently.
+# Using --no-fork keeps tini -> orca-ide signal delivery intact for clean shutdown.
+exec flock --nonblock --no-fork --conflict-exit-code 75 \
+    "${ORCA_USER_DATA_PATH}/.orca-docker.lock" \
+    orca-ide "${args[@]}"

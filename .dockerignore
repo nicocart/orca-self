@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+compose*.yml
+README.md
+LICENSE
+scripts
+home
+workspaces
+backups

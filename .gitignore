@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+compose.yml
+docker-compose.yml
+home/
+workspaces/
+backups/
+*.log
+.DS_Store

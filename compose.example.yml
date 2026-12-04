@@ -1,0 +1,46 @@
+services:
+  orca:
+    image: ${ORCA_IMAGE}
+    container_name: orca
+    restart: unless-stopped
+    init: true
+
+    user: "${PUID:-1000}:${PGID:-1000}"
+
+    ports:
+      - "${ORCA_HOST_BIND:-127.0.0.1}:${ORCA_PORT:-6768}:${ORCA_PORT:-6768}"
+
+    volumes:
+      # Persists ~/.config/orca (server identity, pairings, bots, routines, auth) and ~/.ssh
+      - ${ORCA_HOME_DIR:-./home}:/home/orca
+      # Tip: mount workspaces at the identical absolute path on host & container
+      # (e.g. /path/to/workspaces:/path/to/workspaces) to keep git worktree paths consistent.
+      - ${ORCA_WORKSPACES_DIR:-./workspaces}:/workspaces
+
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HOME: /home/orca
+      ORCA_USER_DATA_PATH: /home/orca/.config/orca
+      ORCA_BIND: ${ORCA_BIND:-0.0.0.0}
+      ORCA_PORT: ${ORCA_PORT:-6768}
+      ORCA_PAIRING_ADDRESS: ${ORCA_PAIRING_ADDRESS:-}
+      ORCA_MOBILE_PAIRING: ${ORCA_MOBILE_PAIRING:-false}
+      ORCA_ALLOW_PUBLIC: ${ORCA_ALLOW_PUBLIC:-false}
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    labels:
+      - "wud.watch=true"
+      - "wud.tag.include=^latest$"
+      # Optional: if using WUD digest watching on :latest, configure your WUD trigger/watcher accordingly.
+
+# Optional: attach an existing external Docker network (e.g. to talk to a separate agent runtime container)
+#    networks:
+#      - external-net
+#
+# networks:
+#   external-net:
+#     external: true

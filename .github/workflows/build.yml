@@ -1,0 +1,203 @@
+name: Build and Publish Orca Docker Image
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      orca_version:
+        description: 'Optional Orca version tag without v prefix (defaults to latest release)'
+        required: false
+        type: string
+        default: ''
+      force_build:
+        description: 'Rebuild and push even if the image tag already exists on GHCR'
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - 'Dockerfile'
+      - 'entrypoint.sh'
+      - 'healthcheck.sh'
+      - 'scripts/smoke-test.sh'
+      - '.github/workflows/build.yml'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  resolve:
+    name: Resolve Orca Release
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha256_amd64: ${{ steps.meta.outputs.sha256_amd64 }}
+      sha256_arm64: ${{ steps.meta.outputs.sha256_arm64 }}
+      image: ${{ steps.meta.outputs.image }}
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Fetch release metadata and verify checksums
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.orca_version }}
+          REPO_LOWER: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION}" ]; then
+            ver="${INPUT_VERSION#v}"
+            api_url="https://api.github.com/repos/stablyai/orca/releases/tags/v${ver}"
+          else
+            api_url="https://api.github.com/repos/stablyai/orca/releases/latest"
+          fi
+
+          release_json="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "${api_url}")"
+
+          tag_name="$(jq -er '.tag_name' <<< "${release_json}")"
+          version="${tag_name#v}"
+
+          for asset in \
+            "orca-server-linux-x64.tar.gz" \
+            "orca-server-linux-arm64.tar.gz" \
+            "orca-server-sha256sums.txt"; do
+            if ! jq -e --arg name "${asset}" '.assets[] | select(.name == $name)' <<< "${release_json}" >/dev/null; then
+              echo "Missing expected release asset: ${asset}" >&2
+              exit 1
+            fi
+          done
+
+          sums_url="$(jq -er '.assets[] | select(.name == "orca-server-sha256sums.txt") | .browser_download_url' <<< "${release_json}")"
+          sums_txt="$(curl -fsSL "${sums_url}")"
+
+          sha_amd64="$(awk '$2 == "orca-server-linux-x64.tar.gz" { print $1 }' <<< "${sums_txt}")"
+          sha_arm64="$(awk '$2 == "orca-server-linux-arm64.tar.gz" { print $1 }' <<< "${sums_txt}")"
+
+          if ! [[ "${sha_amd64}" =~ ^[0-9a-f]{64}$ ]] || ! [[ "${sha_arm64}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Invalid SHA256 checksums parsed from orca-server-sha256sums.txt" >&2
+            echo "${sums_txt}" >&2
+            exit 1
+          fi
+
+          image="ghcr.io/${REPO_LOWER,,}"
+
+          {
+            echo "version=${version}"
+            echo "sha256_amd64=${sha_amd64}"
+            echo "sha256_arm64=${sha_arm64}"
+            echo "image=${image}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          FORCE_BUILD: ${{ inputs.force_build || 'false' }}
+          INPUT_VERSION: ${{ inputs.orca_version || '' }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [ "${FORCE_BUILD}" = "true" ] || [ -n "${INPUT_VERSION}" ]; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          if docker manifest inspect "${IMAGE}:${VERSION}" >/dev/null 2>&1; then
+            echo "Image ${IMAGE}:${VERSION} already exists on GHCR; skipping build."
+            echo "should_build=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Image ${IMAGE}:${VERSION} not found on GHCR; build required."
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+  smoke-test:
+    name: Build and Smoke Test (amd64)
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build single-arch image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: orca-smoke:local
+          build-args: |
+            ORCA_VERSION=${{ needs.resolve.outputs.version }}
+            ORCA_SHA256_AMD64=${{ needs.resolve.outputs.sha256_amd64 }}
+            ORCA_SHA256_ARM64=${{ needs.resolve.outputs.sha256_arm64 }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run container smoke tests
+        run: bash scripts/smoke-test.sh orca-smoke:local "${{ needs.resolve.outputs.version }}"
+
+  publish:
+    name: Build and Push Multi-Arch Image
+    needs: [resolve, smoke-test]
+    if: github.event_name != 'pull_request' && needs.resolve.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push linux/amd64 and linux/arm64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ needs.resolve.outputs.image }}:${{ needs.resolve.outputs.version }}
+            ${{ needs.resolve.outputs.image }}:latest
+          build-args: |
+            ORCA_VERSION=${{ needs.resolve.outputs.version }}
+            ORCA_SHA256_AMD64=${{ needs.resolve.outputs.sha256_amd64 }}
+            ORCA_SHA256_ARM64=${{ needs.resolve.outputs.sha256_arm64 }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.resolve.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
