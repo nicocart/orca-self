@@ -2,7 +2,7 @@ name: Build and Publish Orca Docker Image
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       orca_version:

@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export HOME="${HOME:-/home/orca}"
+export ORCA_USER_DATA_PATH="${ORCA_USER_DATA_PATH:-${HOME}/.config/orca}"
+
+ensure_path() {
+    local dir="$1"
+    case ":${PATH:-}:" in
+        *":${dir}:"*) ;;
+        *) export PATH="${dir}${PATH:+:${PATH}}" ;;
+    esac
+}
+
+# Preserve external PATH entries while ensuring Orca and user-local CLIs are always reachable
+ensure_path "/opt/orca-server/bin"
+ensure_path "${HOME}/.local/bin"
+
 # Allow running diagnostic or helper commands directly (e.g. `orca-ide --version`, `bash`)
 if [ $# -gt 0 ] && [ "$1" != "serve" ] && [[ "$1" != -* ]]; then
     exec "$@"
@@ -10,13 +25,13 @@ if [ "${1:-}" = "serve" ]; then
     shift
 fi
 
-export HOME="${HOME:-/home/orca}"
-export ORCA_USER_DATA_PATH="${ORCA_USER_DATA_PATH:-${HOME}/.config/orca}"
-
-if ! mkdir -p "${HOME}" "${ORCA_USER_DATA_PATH}" 2>/dev/null || [ ! -w "${HOME}" ] || [ ! -w "${ORCA_USER_DATA_PATH}" ]; then
+if ! mkdir -p "${HOME}" "${HOME}/.local/bin" "${ORCA_USER_DATA_PATH}" 2>/dev/null \
+    || [ ! -w "${HOME}" ] \
+    || [ ! -w "${HOME}/.local/bin" ] \
+    || [ ! -w "${ORCA_USER_DATA_PATH}" ]; then
     uid="$(id -u)"
     gid="$(id -g)"
-    echo "FATAL: ${HOME} or ${ORCA_USER_DATA_PATH} is not writable by uid=${uid} gid=${gid}." >&2
+    echo "FATAL: ${HOME}, ${HOME}/.local/bin, or ${ORCA_USER_DATA_PATH} is not writable by uid=${uid} gid=${gid}." >&2
     echo "Fix ownership on the host mount directory before starting the container:" >&2
     echo "  chown -R ${uid}:${gid} <host-home-dir>" >&2
     exit 1

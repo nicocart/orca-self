@@ -24,9 +24,18 @@ RUN set -eux; \
         jq \
         openssh-client \
         procps \
+        python3 \
         tini \
         tzdata \
         util-linux; \
+    mkdir -p -m 755 /etc/apt/keyrings; \
+    curl -fsSL --retry 3 --retry-delay 2 https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends gh; \
     case "${TARGETARCH}" in \
         amd64) arch="x64"; sha="${ORCA_SHA256_AMD64}" ;; \
         arm64) arch="arm64"; sha="${ORCA_SHA256_ARM64}" ;; \
@@ -48,9 +57,17 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     /opt/orca-server/bin/orca-ide --version
 
-RUN groupadd --gid 1000 orca \
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+RUN gh --version \
+    && python3 --version \
+    && uv --version \
+    && uvx --version \
+    && ! command -v node \
+    && ! command -v npm \
+    && groupadd --gid 1000 orca \
     && useradd --uid 1000 --gid 1000 --home-dir /home/orca --create-home --shell /bin/bash orca \
-    && mkdir -p /home/orca/.config/orca /workspaces \
+    && mkdir -p /home/orca/.config/orca /home/orca/.local/bin /workspaces \
     && chown -R 1000:1000 /home/orca /workspaces
 
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -60,7 +77,7 @@ ENV HOME=/home/orca \
     ORCA_USER_DATA_PATH=/home/orca/.config/orca \
     ORCA_BIND=0.0.0.0 \
     ORCA_PORT=6768 \
-    PATH=/opt/orca-server/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/home/orca/.local/bin:/opt/orca-server/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 USER 1000:1000
 WORKDIR /home/orca

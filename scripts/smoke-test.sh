@@ -35,7 +35,7 @@ wait_for_health() {
     return 1
 }
 
-echo "[1/8] Checking orca-ide --version..."
+echo "[1/9] Checking orca-ide --version..."
 version_out="$(docker run --rm "${IMAGE}" orca-ide --version)"
 echo "  version: ${version_out}"
 if [ -n "${EXPECTED_VERSION}" ] && ! grep -qF "${EXPECTED_VERSION}" <<< "${version_out}"; then
@@ -43,14 +43,52 @@ if [ -n "${EXPECTED_VERSION}" ] && ! grep -qF "${EXPECTED_VERSION}" <<< "${versi
     exit 1
 fi
 
-echo "[2/8] Checking non-root UID under hardened flags..."
+echo "[2/9] Checking pre-installed generic dependencies and absence of Node/agent CLIs..."
+docker run --rm "${IMAGE}" sh -c '
+    set -e
+    gh --version
+    python3 --version
+    uv --version
+    uvx --version
+    git --version
+    curl --version
+    jq --version
+    for cmd in node npm codex agy; do
+        if command -v "${cmd}" >/dev/null 2>&1; then
+            echo "FAIL: unexpected pre-installed command: ${cmd}" >&2
+            exit 1
+        fi
+    done
+'
+
+echo "[3/9] Checking non-root UID and PATH handling under hardened flags..."
 uid_out="$(docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true "${IMAGE}" id -u)"
 if [ "${uid_out}" != "1000" ]; then
     echo "FAIL: expected uid 1000, got: ${uid_out}" >&2
     exit 1
 fi
+docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true "${IMAGE}" sh -c '
+    case ":${PATH}:" in
+        *":/home/orca/.local/bin:"*) ;;
+        *) echo "FAIL: default PATH missing /home/orca/.local/bin: ${PATH}" >&2; exit 1 ;;
+    esac
+    case ":${PATH}:" in
+        *":/opt/orca-server/bin:"*) ;;
+        *) echo "FAIL: default PATH missing /opt/orca-server/bin: ${PATH}" >&2; exit 1 ;;
+    esac
+'
+docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
+    -e PATH=/opt/custom/bin:/usr/local/bin:/usr/bin:/bin \
+    "${IMAGE}" sh -c '
+    for expected in /opt/custom/bin /home/orca/.local/bin /opt/orca-server/bin; do
+        case ":${PATH}:" in
+            *":${expected}:"*) ;;
+            *) echo "FAIL: overridden PATH missing ${expected}: ${PATH}" >&2; exit 1 ;;
+        esac
+    done
+'
 
-echo "[3/8] Creating volume and starting hardened container..."
+echo "[4/9] Creating volume and starting hardened container..."
 docker volume create "${VOLUME_NAME}" >/dev/null
 docker run -d \
     --name "${CONTAINER_NAME}" \
@@ -62,17 +100,28 @@ docker run -d \
     -v "${VOLUME_NAME}:/home/orca" \
     "${IMAGE}" >/dev/null
 
-echo "[4/8] Waiting for healthcheck..."
+echo "[5/9] Waiting for healthcheck and verifying ~/.local/bin..."
 wait_for_health "${CONTAINER_NAME}"
+docker exec "${CONTAINER_NAME}" test -d /home/orca/.local/bin
+docker exec "${CONTAINER_NAME}" test -w /home/orca/.local/bin
 
-echo "[5/8] Verifying startup logs include configured pairing address..."
+echo "[6/9] Simulating user standalone CLI installation in persistent Home..."
+docker exec "${CONTAINER_NAME}" sh -c '
+    cat <<'\''EOF'\'' > /home/orca/.local/bin/smoke-user-cli
+#!/bin/sh
+echo "smoke-user-cli-ok"
+EOF
+    chmod +x /home/orca/.local/bin/smoke-user-cli
+    command -v smoke-user-cli
+    [ "$(smoke-user-cli)" = "smoke-user-cli-ok" ]
+'
+
+echo "[7/9] Verifying startup logs, live pairing, and device commands..."
 if ! docker logs "${CONTAINER_NAME}" 2>&1 | grep -qF "wss://smoke.example.com"; then
     echo "FAIL: startup logs did not mention wss://smoke.example.com" >&2
     docker logs "${CONTAINER_NAME}" >&2 || true
     exit 1
 fi
-
-echo "[6/8] Verifying live pairing and device commands..."
 pair_out="$(docker exec "${CONTAINER_NAME}" orca-ide pair --address wss://smoke.example.com)"
 if ! grep -qE '(wss://smoke\.example\.com|orca://)' <<< "${pair_out}"; then
     echo "FAIL: unexpected pair output" >&2
@@ -81,7 +130,7 @@ fi
 docker exec "${CONTAINER_NAME}" orca-ide pair devices --environment local >/dev/null
 echo "PASS: live pairing and device listing succeeded"
 
-echo "[7/8] Testing graceful SIGTERM shutdown..."
+echo "[8/9] Testing graceful SIGTERM shutdown..."
 docker stop -t 15 "${CONTAINER_NAME}" >/dev/null
 exit_code="$(docker inspect -f '{{.State.ExitCode}}' "${CONTAINER_NAME}")"
 if [ "${exit_code}" != "0" ] && [ "${exit_code}" != "143" ]; then
@@ -91,7 +140,7 @@ fi
 docker rm -f "${CONTAINER_NAME}" >/dev/null
 echo "PASS: graceful shutdown exited with ${exit_code}"
 
-echo "[8/8] Testing persistence and lock release on restart..."
+echo "[9/9] Testing persistence, lock release, and user CLI resolution after recreate..."
 docker run -d \
     --name "${RESTART_CONTAINER_NAME}" \
     --init \
@@ -108,4 +157,18 @@ if [ "${persisted_count}" -lt 1 ]; then
     echo "FAIL: /home/orca/.config/orca is empty after restart" >&2
     exit 1
 fi
-echo "PASS: restart succeeded with ${persisted_count} persisted items in /home/orca/.config/orca"
+if [ "$(docker exec "${RESTART_CONTAINER_NAME}" smoke-user-cli)" != "smoke-user-cli-ok" ]; then
+    echo "FAIL: smoke-user-cli did not resolve on default PATH after container recreate" >&2
+    exit 1
+fi
+docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
+    -e PATH=/opt/custom/bin:/usr/local/bin:/usr/bin:/bin \
+    -v "${VOLUME_NAME}:/home/orca" \
+    "${IMAGE}" sh -c '
+    case ":${PATH}:" in
+        *":/opt/custom/bin:"*) ;;
+        *) echo "FAIL: external PATH was lost on recreate" >&2; exit 1 ;;
+    esac
+    [ "$(smoke-user-cli)" = "smoke-user-cli-ok" ]
+'
+echo "PASS: restart succeeded with ${persisted_count} persisted items and user CLI preserved"

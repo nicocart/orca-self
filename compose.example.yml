@@ -11,7 +11,8 @@ services:
       - "${ORCA_HOST_BIND:-127.0.0.1}:${ORCA_PORT:-6768}:${ORCA_PORT:-6768}"
 
     volumes:
-      # Persists ~/.config/orca (server identity, pairings, bots, routines, auth) and ~/.ssh
+      # Persists ~/.local/bin (user-installed standalone CLIs), ~/.config/orca (identity/pairings/bots),
+      # and tool auth/configs (~/.config/gh, ~/.codex, ~/.gemini, ~/.ssh, ~/.local/share/uv)
       - ${ORCA_HOME_DIR:-./home}:/home/orca
       # Tip: mount workspaces at the identical absolute path on host & container
       # (e.g. /path/to/workspaces:/path/to/workspaces) to keep git worktree paths consistent.
@@ -26,6 +27,9 @@ services:
       ORCA_PAIRING_ADDRESS: ${ORCA_PAIRING_ADDRESS:-}
       ORCA_MOBILE_PAIRING: ${ORCA_MOBILE_PAIRING:-false}
       ORCA_ALLOW_PUBLIC: ${ORCA_ALLOW_PUBLIC:-false}
+      # If you override PATH here to add custom tool directories, include /home/orca/.local/bin
+      # and /opt/orca-server/bin so both orca-ide serve and `docker exec` shells find them directly:
+      # PATH: /home/orca/.local/bin:/opt/orca-server/bin:/opt/custom/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     security_opt:
       - no-new-privileges:true
