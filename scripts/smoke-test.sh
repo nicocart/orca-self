@@ -69,6 +69,7 @@ docker run --rm "${IMAGE}" sh -c '
     python3 --version
     uv --version
     uvx --version
+    bwrap --version
     git --version
     curl --version
     jq --version

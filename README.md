@@ -5,7 +5,7 @@
 ## 设计原则
 
 - **纯官方服务端包**：基于 `stablyai/orca` 官方 Release 发布的 `orca-server-linux-{x64,arm64}.tar.gz`（内置 `orcad` 运行时与 `orca-ide` CLI）构建并做 SHA256 校验，不包含 Electron、GTK、X11、Xvfb 或平台专属模板脚本，也不修改 Orca 源码。
-- **通用运行依赖与最小化镜像**：基于 `debian:12-slim`，预装 `git`、`gh`（GitHub CLI）、`Node.js 22 LTS`（`node`/`npm`/`npx`）、`python3`、`uv`/`uvx`、`curl`、`jq`、`openssh-client`、`tini`、`tzdata` 作为 Agent 与 MCP 通用基础依赖；**不预装** `Codex`、`agy` 等特定 Agent CLI。
+- **通用运行依赖与最小化镜像**：基于 `debian:12-slim`，预装 `git`、`gh`（GitHub CLI）、`Node.js 22 LTS`（`node`/`npm`/`npx`）、`python3`、`uv`/`uvx`、`curl`、`jq`、`openssh-client`、`tini`、`tzdata`，并提供 `bubblewrap`（`bwrap`）供 Codex 的 Linux 沙箱使用。**不预装** `Codex`、`agy` 等特定 Agent CLI。
 - **按需自动初始化持久化 Agent CLI**：默认不安装额外 Agent；设置 `INSTALL_AGENTS=codex,agy` 后，容器首次启动会自动通过官方独立安装包将其装入持久化 `/home/orca/.local/bin`（幂等跳过已存在 CLI、默认不自动更新，失败会记录日志并反映到健康检查）。
 - **最小权限与配置解耦**：默认以 `UID 1000 / GID 1000`（`orca`）非 Root 运行，兼容 `cap_drop: [ALL]` 与 `no-new-privileges: true`；镜像内不写入任何个人域名、服务器路径、API Key 或 OAuth 凭证。
 - **平滑迁移**：所有运行时状态、设备配对密钥、工具授权配置与工作区均持久化在宿主机目录，未来官方发布 Docker 镜像时可直接保留数据切换。
