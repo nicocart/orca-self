@@ -158,7 +158,13 @@ docker exec -it orca orca-ide account list
 
 ---
 
-## 自动构建与更新（GitHub Actions + GHCR + WUD）
+## Orca 服务端自动更新
+
+Linux amd64 镜像默认以 `orca-ide serve --supervise` 启动。已有部署拉取新镜像并重建一次容器即可，无需修改 Compose 或 `.env`。Orca 默认下载稳定版，等服务空闲后重启。更新保存在 `ORCA_USER_DATA_PATH` 下的 `.orca-remote/`，重建时请保留原有的 `/home/orca` 挂载。Linux arm64 仍通过更换镜像升级。详见 [Orca 官方说明](https://github.com/stablyai/orca/blob/v1.4.329/docs/site/content/docs/remote-servers.mdx#L231-L236)。
+
+运行 `docker exec orca orca-ide status --environment local --json`，查看 `result.runtime.appVersion` 和 `result.runtime.remoteUpdateSupport`。支持自动更新时会显示 `installMode: supervised-headless-serve` 和 `automatic: true`。可在桌面端 Settings → General → Updates 中查看该服务器的更新设置。
+
+## 镜像构建与更新（GitHub Actions + GHCR + WUD）
 
 1. **自动构建**：[`.github/workflows/build.yml`](.github/workflows/build.yml) 定时检查（每 6 小时） `stablyai/orca` 最新 Release，仅当 GHCR 尚无对应版本 Tag 时才触发构建：
    - 拉取官方 `orca-server-sha256sums.txt` 校验 `x64` 与 `arm64` 安装包；

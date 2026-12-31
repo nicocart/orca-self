@@ -211,6 +211,13 @@ docker run -d \
 
 echo "[6/10] Waiting for healthcheck and verifying persistent dirs..."
 wait_for_health "${CONTAINER_NAME}"
+if [ "$(docker exec "${CONTAINER_NAME}" dpkg --print-architecture)" = amd64 ]; then
+    echo "Checking supervised Orca update support..."
+    docker exec "${CONTAINER_NAME}" bash -o pipefail -c '
+        orca-ide status --environment local --json |
+            jq -e ".result.runtime.remoteUpdateSupport | select(.installMode == \"supervised-headless-serve\" and .automatic == true)"
+    '
+fi
 docker exec "${CONTAINER_NAME}" test -d /home/orca/.local/bin
 docker exec "${CONTAINER_NAME}" test -w /home/orca/.local/bin
 docker exec "${CONTAINER_NAME}" test -d /home/orca/.npm-global/bin

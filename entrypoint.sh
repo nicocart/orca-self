@@ -97,6 +97,11 @@ if [ $# -gt 0 ]; then
     args+=("$@")
 fi
 
+# Orca supports supervised server updates on Linux x64 only.
+if [[ "$(dpkg --print-architecture)" == amd64 && " ${args[*]} " != *" --supervise "* ]]; then
+    args+=(--supervise)
+fi
+
 echo "orca-docker: starting orca-ide serve (bind=${ORCA_BIND:-default}, port=${ORCA_PORT:-6768}, pairing=${ORCA_PAIRING_ADDRESS:-unset}, data=${ORCA_USER_DATA_PATH})"
 
 # Hold a non-blocking single-owner lock so two containers cannot share one profile concurrently.
